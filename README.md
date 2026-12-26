@@ -109,3 +109,19 @@ Optional `CHROMIUM_PATH=/path/to/chromium` for an already installed browser. `SC
 Verified locally on Dec 26: 10 simultaneous editing connections, six independent Chromium browser contexts, shared AI undo by a second editor, and a 2,000-object browser initial load below 2 seconds. These are local measurements, not a promise about hosting cold starts or network latency.
 
 See [walkthrough notes](docs/WALKTHROUGH.md) and [deployment](docs/DEPLOY.md).
+
+## Submission documentation and test identities
+
+- Public live demo: https://mirro-whiteboard-aby0.onrender.com/
+- [Architecture diagram, data model and trade-offs](ARCHITECTURE.md)
+- [.env.example](.env.example): copy to .env for local configuration. The model key is optional and deliberately blank.
+- No fixed public password is required. The guest demo creates a fresh owner account; `POST /api/eval/session` creates isolated owner, editor, commenter and viewer test identities with bearer tokens. Use those tokens in the board URL documented above, or create a registered test account through the UI.
+- The live instance is Render Free: cold starts and ephemeral filesystem storage are limitations. Local SQLite restart tests use persistent storage. The service is intended to remain deployed for judging, but hosting uptime is not guaranteed.
+
+## AI usage log
+
+- ChatGPT/Codex assisted with the original implementation, including architecture, React/SVG canvas, CRDT synchronization, offline handling, authentication and permissions, persistence, comments, facilitator worker, styling, documentation and test code.
+- AI-assisted review and debugging included build errors, role enforcement, concurrent/offline synchronization checks, restore/undo behavior, mobile/tablet interaction and export testing; jsPDF was upgraded after a dependency audit and the full test suites rerun.
+- AI assisted with deployment configuration, live smoke testing and submission documentation. The submitted source records the implementation and known trade-offs; measured test results are in [docs/TEST_RESULTS.md](docs/TEST_RESULTS.md).
+- At runtime, Mirro's AI facilitator currently uses a deterministic local processor, with optional environment-configured model API support. No model API key is required for the live demo.
+- The entrant should review and understand these implementations before making the competition's personal code-understanding declaration.

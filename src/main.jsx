@@ -161,8 +161,17 @@ function Welcome({ onSession }) {
     [name, setName] = useState(''),
     [email, setEmail] = useState(''),
     [password, setPassword] = useState(''),
+    [otp, setOtp] = useState(''),
+    [notice, setNotice] = useState(''),
+    [resendAt, setResendAt] = useState(0),
+    [clock, setClock] = useState(Date.now()),
     [busy, setBusy] = useState(false),
     [error, setError] = useState('');
+  useEffect(() => {
+    if (mode !== 'verify') return;
+    const timer = setInterval(() => setClock(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, [mode]);
   async function demo() {
     setBusy(true);
     setError('');
@@ -181,9 +190,37 @@ function Welcome({ onSession }) {
     setBusy(true);
     setError('');
     try {
-      const s = await api('/auth/' + mode, { method: 'POST', body: { name, email, password } });
+      setNotice('');
+      const s = await api('/auth/' + mode, {
+        method: 'POST',
+        body: { name, email, password, otp },
+      });
+      if (s.verification_required) {
+        setEmail(s.email || email);
+        setOtp('');
+        setMode('verify');
+        setResendAt(Date.now() + 30_000);
+        setClock(Date.now());
+        return;
+      }
+      if (!s.token) throw new Error('Authentication could not be completed');
       onSession(s);
       go('/');
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function resendCode() {
+    setBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      await api('/auth/resend', { method: 'POST', body: { email } });
+      setNotice('A new verification code was requested. Check your inbox and spam folder.');
+      setResendAt(Date.now() + 30_000);
+      setClock(Date.now());
     } catch (e) {
       setError(e.message);
     } finally {
@@ -303,61 +340,130 @@ function Welcome({ onSession }) {
       </footer>
       {mode && (
         <Modal
-          title={mode === 'register' ? 'Create your account' : 'Welcome back'}
+          title={
+            mode === 'verify'
+              ? 'Verify your email'
+              : mode === 'register'
+                ? 'Create your account'
+                : 'Welcome back'
+          }
           onClose={() => {
             setMode('');
             setError('');
+            setNotice('');
           }}
         >
           <form className="modal-form" onSubmit={auth}>
-            {mode === 'register' && (
-              <label>
-                Name
-                <input
-                  required
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  placeholder="Your name"
-                />
-              </label>
+            {mode === 'verify' ? (
+              <>
+                <p className="verification-copy">
+                  Enter the six-digit code sent to <strong>{email}</strong>. Check your spam folder
+                  if you don't see it.
+                </p>
+                <label>
+                  Verification code
+                  <input
+                    required
+                    autoFocus
+                    type="text"
+                    inputMode="numeric"
+                    autoComplete="one-time-code"
+                    pattern="[0-9]{6}"
+                    maxLength={6}
+                    value={otp}
+                    onChange={(e) => setOtp(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                    placeholder="000000"
+                    className="otp-input"
+                  />
+                </label>
+                {notice && (
+                  <p className="verification-notice" role="status">
+                    {notice}
+                  </p>
+                )}
+                {error && (
+                  <p className="error" role="alert">
+                    {error}
+                  </p>
+                )}
+                <Btn type="submit" variant="primary" disabled={busy || otp.length !== 6}>
+                  {busy ? 'Verifying…' : 'Verify & continue'}
+                </Btn>
+                <button
+                  type="button"
+                  className="text-button"
+                  disabled={busy || clock < resendAt}
+                  onClick={resendCode}
+                >
+                  {clock < resendAt
+                    ? 'Resend in ' + Math.ceil((resendAt - clock) / 1000) + 's'
+                    : 'Resend verification code'}
+                </button>
+                <button
+                  type="button"
+                  className="text-button"
+                  onClick={() => {
+                    setMode('login');
+                    setError('');
+                    setNotice('');
+                    setOtp('');
+                  }}
+                >
+                  Back to sign in
+                </button>
+              </>
+            ) : (
+              <>
+                {mode === 'register' && (
+                  <label>
+                    Name
+                    <input
+                      required
+                      value={name}
+                      onChange={(e) => setName(e.target.value)}
+                      placeholder="Your name"
+                    />
+                  </label>
+                )}
+                <label>
+                  Email
+                  <input
+                    required
+                    type="email"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    placeholder="you@example.com"
+                  />
+                </label>
+                <label>
+                  Password
+                  <input
+                    required
+                    minLength={8}
+                    type="password"
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    placeholder="At least 8 characters"
+                  />
+                </label>
+                {error && <p className="error">{error}</p>}
+                <Btn type="submit" variant="primary" disabled={busy}>
+                  {busy ? 'Please wait…' : mode === 'register' ? 'Create account' : 'Sign in'}
+                </Btn>
+                <button
+                  type="button"
+                  className="text-button"
+                  onClick={() => {
+                    setMode(mode === 'login' ? 'register' : 'login');
+                    setError('');
+                  }}
+                >
+                  {mode === 'login'
+                    ? 'New here? Create an account'
+                    : 'Already have an account? Sign in'}
+                </button>
+              </>
             )}
-            <label>
-              Email
-              <input
-                required
-                type="email"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="you@example.com"
-              />
-            </label>
-            <label>
-              Password
-              <input
-                required
-                minLength={8}
-                type="password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="At least 8 characters"
-              />
-            </label>
-            {error && <p className="error">{error}</p>}
-            <Btn type="submit" variant="primary" disabled={busy}>
-              {busy ? 'Please wait…' : mode === 'register' ? 'Create account' : 'Sign in'}
-            </Btn>
-            <button
-              type="button"
-              className="text-button"
-              onClick={() => {
-                setMode(mode === 'login' ? 'register' : 'login');
-                setError('');
-              }}
-            >
-              {mode === 'login'
-                ? 'New here? Create an account'
-                : 'Already have an account? Sign in'}
-            </button>
           </form>
         </Modal>
       )}

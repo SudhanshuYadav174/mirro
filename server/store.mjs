@@ -6,7 +6,7 @@ import { randomUUID, randomBytes, scryptSync, timingSafeEqual, createHash } from
 export const id = () => randomUUID();
 export const secret = () => randomBytes(32).toString('base64url');
 const digest = (t) => createHash('sha256').update(t).digest('hex');
-export function makeStore(dataDir = process.env.DATA_DIR || 'data') {
+export function makeStore(dataDir = process.env.DATA_DIR || 'data', durable = null) {
   mkdirSync(dataDir, { recursive: true });
   const db = new DatabaseSync(resolve(dataDir, 'mirro.sqlite'));
   db.exec(`PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA foreign_keys=ON;
@@ -29,8 +29,13 @@ CREATE TABLE IF NOT EXISTS jobs(id TEXT PRIMARY KEY, board_id TEXT NOT NULL REFE
 `);
   const get = (sql, ...args) => db.prepare(sql).get(...args);
   const all = (sql, ...args) => db.prepare(sql).all(...args);
-  const run = (sql, ...args) => db.prepare(sql).run(...args);
+  const run = (sql, ...args) => {
+    const result = db.prepare(sql).run(...args);
+    durable?.record(sql, args);
+    return result;
+  };
   function transaction(fn) {
+    const journalMark = durable?.mark();
     db.exec('BEGIN IMMEDIATE');
     try {
       const v = fn();
@@ -38,6 +43,7 @@ CREATE TABLE IF NOT EXISTS jobs(id TEXT PRIMARY KEY, board_id TEXT NOT NULL REFE
       return v;
     } catch (e) {
       db.exec('ROLLBACK');
+      if (durable) durable.rollback(journalMark);
       throw e;
     }
   }
@@ -97,6 +103,7 @@ CREATE TABLE IF NOT EXISTS jobs(id TEXT PRIMARY KEY, board_id TEXT NOT NULL REFE
   }
   return {
     db,
+    durable,
     get,
     all,
     run,

@@ -7,6 +7,8 @@ import { WebSocketServer } from 'ws';
 import * as Y from 'yjs';
 import { layoutGraph } from './graph-layout.mjs';
 import { makeStore, id, secret } from './store.mjs';
+import { openDurable } from './durable.mjs';
+import { createEmailAuth } from './email-auth.mjs';
 import {
   createRooms,
   readObjects,
@@ -27,8 +29,11 @@ export function createMirro({
   dataDir,
   evalEnabled = process.env.EVAL_ENABLED === 'true' || process.env.ENABLE_EVAL === 'true',
   compactAfter = 150,
+  durable = null,
+  emailAuth = null,
 } = {}) {
-  const store = makeStore(dataDir);
+  const store = makeStore(dataDir, durable);
+  durable?.restore(store);
   const rooms = createRooms(store, { compactAfter });
   const app = express();
   const server = createServer(app);
@@ -41,6 +46,24 @@ export function createMirro({
     if (req.path.startsWith('/api/')) res.set('Cache-Control', 'no-store');
     next();
   });
+  // Persist all mutations before emitting an API response. Read calls wait
+  // for any in-flight writes as well; the hot board read stays local.
+  if (durable)
+    app.use('/api', (req, res, next) => {
+      if (!durable.healthy()) return fail(res, 503, 'Server restarting. Please retry.');
+      const json = res.json.bind(res);
+      res.json = (body) => {
+        durable
+          .flush()
+          .then(() => json(body))
+          .catch(() => {
+            if (!res.headersSent)
+              res.status(503) && json({ error: 'Durable storage unavailable; retry shortly.' });
+          });
+        return res;
+      };
+      next();
+    });
   const auth = (req, res, next) => {
     const token = req.headers.authorization?.match(/^Bearer (.+)$/i)?.[1];
     const user = store.authenticate(token);
@@ -169,9 +192,32 @@ export function createMirro({
     rooms.checkpoint(room, 'Starter canvas', 'Mirro');
   };
   app.get('/api/health', (_, res) =>
-    res.json({ ok: true, crdt: 'yjs', persistence: 'sqlite', worker: 'async' }),
+    res.json({
+      ok: true,
+      crdt: 'yjs',
+      persistence: durable ? 'sqlite+postgres-journal' : 'sqlite',
+      worker: 'async',
+      emailVerification: Boolean(emailAuth),
+    }),
   );
-  app.post('/api/auth/register', (req, res) => {
+  const authError = (res, e) =>
+    fail(res, Number(e.status) || 503, e.message || 'Authentication unavailable');
+  const verifiedSession = (res, result, email, status = 200) => {
+    const u = result?.user;
+    if (!u || u.emailVerified !== true || safe(u.email, 160).toLowerCase() !== email)
+      return res.status(202).json({ verification_required: true, email });
+    // A previously local account is linked only after the provider proves email ownership.
+    let local = store.get('SELECT id,name,email FROM users WHERE email=?', email);
+    if (!local) {
+      local = store.transaction(() => {
+        const created = store.user(safe(u.name, 80) || 'Mirro member', email);
+        store.workspace(created.id, 'My workspace');
+        return created;
+      });
+    }
+    res.status(status).json(session(local));
+  };
+  app.post('/api/auth/register', async (req, res) => {
     const name = safe(req.body.name, 80),
       email = safe(req.body.email, 160).toLowerCase(),
       password = req.body.password;
@@ -183,19 +229,66 @@ export function createMirro({
       password.length > 200
     )
       return fail(res, 400, 'Provide a name, valid email and password of at least 8 characters');
+    if (emailAuth) {
+      try {
+        await emailAuth.register(name, email, password);
+        return res.status(202).json({ verification_required: true, email });
+      } catch (e) {
+        return authError(res, e);
+      }
+    }
     if (store.get('SELECT id FROM users WHERE email=?', email))
       return fail(res, 409, 'Email already registered');
     const u = store.user(name, email, password);
     store.workspace(u.id, 'My workspace');
     res.status(201).json(session(u));
   });
-  app.post('/api/auth/login', (req, res) => {
+  app.post('/api/auth/login', async (req, res) => {
     const email = safe(req.body.email, 160).toLowerCase(),
       password = req.body.password;
     if (typeof password !== 'string' || password.length > 200)
       return fail(res, 400, 'Invalid credentials');
+    if (emailAuth) {
+      try {
+        return verifiedSession(res, await emailAuth.login(email, password), email);
+      } catch (e) {
+        if (e.code === 'EMAIL_NOT_VERIFIED')
+          return res.status(202).json({ verification_required: true, email });
+        return authError(res, e);
+      }
+    }
     const u = store.login(email, password);
     return u ? res.json(session(u)) : fail(res, 401, 'Invalid email or password');
+  });
+  app.post('/api/auth/verify', async (req, res) => {
+    if (!emailAuth) return fail(res, 404, 'Email verification not configured');
+    const email = safe(req.body.email, 160).toLowerCase(),
+      otp = safe(req.body.otp, 12);
+    const password = req.body.password;
+    if (
+      !/^\S+@\S+\.\S+$/.test(email) ||
+      !/^\d{6}$/.test(otp) ||
+      typeof password !== 'string' ||
+      password.length > 200
+    )
+      return fail(res, 400, 'Enter the six-digit code and your password');
+    try {
+      await emailAuth.verify(email, otp);
+      return verifiedSession(res, await emailAuth.login(email, password), email);
+    } catch (e) {
+      return authError(res, e);
+    }
+  });
+  app.post('/api/auth/resend', async (req, res) => {
+    if (!emailAuth) return fail(res, 404, 'Email verification not configured');
+    const email = safe(req.body.email, 160).toLowerCase();
+    if (!/^\S+@\S+\.\S+$/.test(email)) return fail(res, 400, 'Enter a valid email');
+    try {
+      await emailAuth.resend(email);
+      return res.json({ ok: true });
+    } catch (e) {
+      return authError(res, e);
+    }
   });
   app.get('/api/me', auth, (req, res) => res.json({ user: req.user }));
   app.post('/api/demo', (req, res) => {
@@ -876,14 +969,38 @@ export function createMirro({
     await worker.terminate();
     for (const room of rooms.rooms.values()) rooms.compact(room);
     await new Promise((r) => server.close(r));
-    store.db.close();
+    try {
+      await durable?.close();
+    } finally {
+      store.db.close();
+    }
   }
   return { app, server, store, rooms, close };
 }
 if (process.argv[1] && resolve(process.argv[1]) === resolve(new URL(import.meta.url).pathname)) {
-  const service = createMirro();
+  const dataDir = process.env.DATA_DIR || 'data';
+  const durable = process.env.DATABASE_URL
+    ? await openDurable({ databaseUrl: process.env.DATABASE_URL, dataDir })
+    : null;
+  const emailAuth = process.env.NEON_AUTH_BASE_URL
+    ? createEmailAuth({
+        baseUrl: process.env.NEON_AUTH_BASE_URL,
+        origin: process.env.MIRRO_ORIGIN || 'http://localhost:3000',
+      })
+    : null;
+  const service = createMirro({ dataDir, durable, emailAuth });
+  if (durable) {
+    // Initial checkpoint guarantees the baseline exists outside Render storage.
+    await durable.checkpoint(true);
+    durable.start();
+  }
   const port = Number(process.env.PORT) || 3000;
   service.server.listen(port, '0.0.0.0', () => console.log('Mirro listening on ' + port));
   for (const sig of ['SIGINT', 'SIGTERM'])
-    process.on(sig, () => service.close().then(() => process.exit(0)));
+    process.on(sig, () =>
+      service
+        .close()
+        .then(() => process.exit(0))
+        .catch(() => process.exit(1)),
+    );
 }

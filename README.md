@@ -116,7 +116,7 @@ See [walkthrough notes](docs/WALKTHROUGH.md) and [deployment](docs/DEPLOY.md).
 - [Architecture diagram, data model and trade-offs](ARCHITECTURE.md)
 - [.env.example](.env.example): copy to .env for local configuration. The model key is optional and deliberately blank.
 - No fixed public password is required. The guest demo creates a fresh owner account; `POST /api/eval/session` creates isolated owner, editor, commenter and viewer test identities with bearer tokens. Use those tokens in the board URL documented above, or create a registered test account through the UI.
-- The live instance is Render Free: cold starts and ephemeral filesystem storage are limitations. Local SQLite restart tests use persistent storage. The service is intended to remain deployed for judging, but hosting uptime is not guaranteed.
+- The Render Free instance has cold starts and ephemeral filesystem storage. The PostgreSQL journal upgrade makes the filesystem reconstructible when DATABASE_URL is configured; a plain standalone SQLite deployment still requires a persistent disk. The service is intended to remain deployed for judging, but hosting uptime is not guaranteed.
 
 ## AI usage log
 
@@ -125,3 +125,11 @@ See [walkthrough notes](docs/WALKTHROUGH.md) and [deployment](docs/DEPLOY.md).
 - AI assisted with deployment configuration, live smoke testing and submission documentation. The submitted source records the implementation and known trade-offs; measured test results are in [docs/TEST_RESULTS.md](docs/TEST_RESULTS.md).
 - At runtime, Mirro's AI facilitator currently uses a deterministic local processor, with optional environment-configured model API support. No model API key is required for the live demo.
 - The entrant should review and understand these implementations before making the competition's personal code-understanding declaration.
+
+## Durable free-tier hosting and email verification (upgrade)
+
+Set `DATABASE_URL` to a private PostgreSQL connection string from the dedicated Neon project. The app retains SQLite as a fast local read model while PostgreSQL holds the durable ordered SQL journal and complete checkpoints. Mutating HTTP responses and realtime acknowledgments wait for the remote commit; startup reconstructs the SQLite file using the latest checkpoint and journal. The new process fences the previous writer during a redeploy. A failed remote commit produces a retryable error, not a false success. An already lost ephemeral disk cannot be reconstructed retroactively.
+
+To enable verified sign-up, set `NEON_AUTH_BASE_URL` and `MIRRO_ORIGIN` to the configured trusted application origin. Neon Managed Better Auth must require email verification using OTP codes. Users enter the emailed code before Mirro issues its bearer session. Existing users from the old local auth mode must register with the managed service and verify their email; their existing Mirro identity is linked only after verification when its database state is still available. Competition demo/eval sessions remain available without email. Empty config keeps the standalone SQLite/password development mode.
+
+Free tiers have storage, compute and email limits; they do not guarantee always-on service. Never commit the connection string or authentication secrets. See [ARCHITECTURE.md](ARCHITECTURE.md) and [docs/DEPLOY.md](docs/DEPLOY.md).

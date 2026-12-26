@@ -88,7 +88,19 @@ export function createRooms(store, { compactAfter = 150 } = {}) {
     room.pending = 0;
   }
   function send(ws, msg) {
-    if (ws.readyState === 1) ws.send(JSON.stringify(msg));
+    const deliver = () => {
+      if (ws.readyState === 1) ws.send(JSON.stringify(msg));
+    };
+    // An acknowledgement or edit must not outrun durable storage. Delaying
+    // presence-only messages is harmless and preserves per-socket order.
+    if (store.durable) {
+      store.durable
+        .flush()
+        .then(deliver)
+        .catch(() => {
+          if (ws.readyState === 1) ws.close(1011, 'Storage unavailable');
+        });
+    } else deliver();
   }
   function broadcast(room, msg, except = null) {
     for (const ws of room.clients) if (ws !== except) send(ws, msg);

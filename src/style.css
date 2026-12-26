@@ -2444,3 +2444,8 @@ small {
     transition-duration: 0.01ms !important;
   }
 }
+
+.verification-copy { font-size: .93rem; line-height: 1.55; color: var(--muted, #626578); margin: 0 0 8px; overflow-wrap: anywhere; }
+.verification-notice { color: #25784e; font-size: .9rem; margin: 0; }
+.modal-form .otp-input { letter-spacing: .45em; text-align: center; font-size: 1.4rem; font-weight: 650; font-variant-numeric: tabular-nums; }
+.text-button:disabled { opacity: .45; cursor: not-allowed; }

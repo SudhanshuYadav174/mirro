@@ -50,7 +50,7 @@ The API queues durable jobs and returns a job ID without blocking on inference. 
 ## Trade-offs and known deployment constraints
 
 * Single Node service simplifies deployment and the authoritative document; a multi-instance deployment would need shared durable storage and cross-instance update/presence coordination such as Redis. It is not implemented.
-* SQLite WAL provides durable storage when the underlying filesystem is persistent. The free Render instance has ephemeral storage and possible cold starts; a persistent disk is required for restart durability on that host. Docker Compose supplies a named volume for local or VM deployments.
+* SQLite WAL provides durable storage when the underlying filesystem is persistent. Free Render has ephemeral storage and possible cold starts; the upgraded PostgreSQL journal restores the local database on startup when configured. Docker Compose supplies a named volume for local or VM deployments.
 * The current free hosted deployment uses the local facilitator, not an external LLM. Model-backed generation is configurable via the environment without exposing credentials.
 * Browser speech recognition depends on platform support. Full concurrency and latency measurements are local; hosted latency and cold starts are not covered by those measurements.
 * Evaluation endpoints are enabled only when EVAL_ENABLED=true. Production outside the competition should disable them.
@@ -66,3 +66,9 @@ The API queues durable jobs and returns a job ID without blocking on inference. 
 - `test/integration.test.mjs`, `test/browser.mjs`: integration and browser verification.
 
 See [README.md](README.md) for setup, test identities, feature status and AI-use disclosure; [test results](docs/TEST_RESULTS.md) and [walkthrough](docs/WALKTHROUGH.md) for the measured checks and reasoning.
+
+## Durable hosted storage and email verification
+
+When DATABASE_URL is configured, PostgreSQL becomes the durable source of recovery; SQLite remains the fast local materialized store. `mirro_state` contains the latest binary SQLite checkpoint, covered journal sequence and current writer generation; `mirro_journal` stores ordered batches of the SQLite writes with binary CRDT parameters encoded losslessly. Each unique batch ID makes retries idempotent. The new deployment claims the writer generation before recovery, so overlapping old instances cannot acknowledge stale writes. After recovery, periodic and graceful-shutdown checkpoints compact the remote journal. HTTP responses and socket acknowledgements wait for durable batch commit. Pending unacknowledged writes can fail if remote storage is unavailable and clients should retry/reconnect. This remains a single-writer design, not horizontally scaled active-active sync.
+
+With NEON_AUTH_BASE_URL set, Managed Better Auth sends and validates email OTP codes and authenticates passwords. Only a provider-confirmed verified email yields a Mirro local user/session. Local board roles and evaluation hooks remain unchanged. The dedicated Neon free project avoids dependence on the ephemeral Render disk; free compute, storage and shared-email quotas still apply. See server/durable.mjs and server/email-auth.mjs.

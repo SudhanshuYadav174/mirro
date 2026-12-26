@@ -26,3 +26,10 @@ Commands executed: `npm run build`, `npm test`, and `CHROMIUM_PATH=/tmp/chromium
 | 2,000-object initial browser load | 362–547 ms across repeated runs |
 
 Measurements are from the local QA environment, not the public hosting provider. Hosting cold starts, device speed, and network round-trip times are not included. Browser speech recognition is implemented, but the final automated run did not verify physical microphone input. Additional deployment smoke testing is required against the submitted live URL.
+
+## Durable cloud and OTP upgrade verification
+
+- Production build, dependency audit (zero reported runtime vulnerabilities), all five integration tests and the original browser suite passed again.
+- PostgreSQL journal test uses a real PostgreSQL WASM engine (PGlite): initial checkpoint, concurrent writes, compaction, replay onto a completely new filesystem, persistent registered account and bearer session, 65 objects, named version, and stale-writer rejection passed.
+- Verification tests use a mocked managed email provider: pending signup, no token until verified, invalid code, resend, valid code, correct and incorrect password, unchanged guest/eval routes.
+- Chromium mobile OTP registration UI: form, invalid code message, verified workspace and responsive layout passed; real email delivery needs a deployed test with an owned email address.

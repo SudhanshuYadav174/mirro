@@ -18,7 +18,7 @@
     "@fontsource-variable/dm-sans": "^6.0.0",
     "@fontsource-variable/manrope": "^6.0.0",
     "express": "^5.1.0",
-    "jspdf": "^3.0.1",
+    "jspdf": "^4.2.1",
     "lucide-react": "^0.468.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",

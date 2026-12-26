@@ -1,0 +1,20 @@
+# Safe default: no automatic paid resources.
+# For durable production data, attach a persistent disk at /var/data
+# on a paid instance and change DATA_DIR to /var/data.
+services:
+  - type: web
+    name: mirro-whiteboard
+    runtime: node
+    plan: free
+    buildCommand: npm ci --include=dev && npm run build
+    startCommand: npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_VERSION
+        value: 22.16.0
+      - key: EVAL_ENABLED
+        value: "true"
+      - key: DATA_DIR
+        value: ./data
+      - key: NODE_ENV
+        value: production

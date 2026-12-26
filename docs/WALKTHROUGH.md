@@ -20,6 +20,7 @@
 | server/index.mjs | Express routes, authentication/roles, WebSocket transport, job queue and AI application |
 | server/crdt.mjs | Per-board Y.Doc, nested Y.Map objects, updates, snapshots, history |
 | server/store.mjs | SQLite schema, sessions, authentication, workspace and role operations |
+| server/graph-layout.mjs | Topological graph layering for editable AI architecture diagrams |
 | server/ai-worker.mjs | Isolated asynchronous worker, local NLP/model-backed facilitator |
 | test/integration.test.mjs | Automated backend protocol and persistence tests |
 | test/browser.mjs | Actual browser UI/multi-tab tests |

@@ -3,12 +3,12 @@ import { mkdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { randomUUID, randomBytes, scryptSync, timingSafeEqual, createHash } from 'node:crypto';
 
-export const id=()=>randomUUID();
-export const secret=()=>randomBytes(32).toString('base64url');
-const digest=t=>createHash('sha256').update(t).digest('hex');
-export function makeStore(dataDir=process.env.DATA_DIR||'data'){
-  mkdirSync(dataDir,{recursive:true});
-  const db=new DatabaseSync(resolve(dataDir,'mirro.sqlite'));
+export const id = () => randomUUID();
+export const secret = () => randomBytes(32).toString('base64url');
+const digest = (t) => createHash('sha256').update(t).digest('hex');
+export function makeStore(dataDir = process.env.DATA_DIR || 'data') {
+  mkdirSync(dataDir, { recursive: true });
+  const db = new DatabaseSync(resolve(dataDir, 'mirro.sqlite'));
   db.exec(`PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA foreign_keys=ON;
 CREATE TABLE IF NOT EXISTS users(id TEXT PRIMARY KEY, name TEXT NOT NULL, email TEXT UNIQUE, password TEXT, created INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS sessions(hash TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id), created INTEGER NOT NULL);
@@ -27,17 +27,87 @@ CREATE INDEX IF NOT EXISTS comments_board ON comments(board_id,object_id,created
 CREATE TABLE IF NOT EXISTS notifications(id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id), board_id TEXT NOT NULL, comment_id TEXT NOT NULL, message TEXT NOT NULL, read INTEGER NOT NULL DEFAULT 0, created INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS jobs(id TEXT PRIMARY KEY, board_id TEXT NOT NULL REFERENCES boards(id), user_id TEXT NOT NULL REFERENCES users(id), kind TEXT NOT NULL, input TEXT NOT NULL, state TEXT NOT NULL, progress INTEGER NOT NULL, result TEXT, error TEXT, created INTEGER NOT NULL, updated INTEGER NOT NULL); 
 `);
-  const get=(sql,...args)=>db.prepare(sql).get(...args);
-  const all=(sql,...args)=>db.prepare(sql).all(...args);
-  const run=(sql,...args)=>db.prepare(sql).run(...args);
-  function transaction(fn){db.exec('BEGIN IMMEDIATE');try{const v=fn();db.exec('COMMIT');return v;}catch(e){db.exec('ROLLBACK');throw e}}
-  function user(name,email=null,password=null){const uid=id();let hash=null;if(password){const salt=secret();hash=salt+':'+scryptSync(password,salt,64).toString('hex')}run('INSERT INTO users VALUES(?,?,?,?,?)',uid,name,email,hash,Date.now());return {id:uid,name,email}}
-  function login(email,password){const u=get('SELECT * FROM users WHERE email=?',email);if(!u?.password)return null;const [salt,hash]=u.password.split(':');if(!timingSafeEqual(Buffer.from(hash,'hex'),scryptSync(password,salt,64)))return null;return {id:u.id,name:u.name,email:u.email}}
-  function token(uid){const t=secret();run('INSERT INTO sessions VALUES(?,?,?)',digest(t),uid,Date.now());return t}
-  function authenticate(t){if(typeof t!=='string'||t.length>500)return null;return get('SELECT u.id,u.name,u.email FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.hash=?',digest(t))}
-  function workspace(uid,name){const wid=id();run('INSERT INTO workspaces VALUES(?,?,?,?)',wid,name,uid,Date.now());run('INSERT INTO workspace_members VALUES(?,?,?)',wid,uid,'owner');return {id:wid,name}}
-  function board(uid,wid,name){const bid=id();run('INSERT INTO boards VALUES(?,?,?,?,?)',bid,wid,name,uid,Date.now());run('INSERT INTO board_members VALUES(?,?,?)',bid,uid,'owner');return {id:bid,name,workspace_id:wid}}
-  function role(uid,bid){return get('SELECT role FROM board_members WHERE board_id=? AND user_id=?',bid,uid)?.role||null}
-  function join(uid,bid,r){run('INSERT INTO board_members VALUES(?,?,?) ON CONFLICT(board_id,user_id) DO NOTHING',bid,uid,r)}
-  return {db,get,all,run,transaction,user,login,token,authenticate,workspace,board,role,join};
+  const get = (sql, ...args) => db.prepare(sql).get(...args);
+  const all = (sql, ...args) => db.prepare(sql).all(...args);
+  const run = (sql, ...args) => db.prepare(sql).run(...args);
+  function transaction(fn) {
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      const v = fn();
+      db.exec('COMMIT');
+      return v;
+    } catch (e) {
+      db.exec('ROLLBACK');
+      throw e;
+    }
+  }
+  function user(name, email = null, password = null) {
+    const uid = id();
+    let hash = null;
+    if (password) {
+      const salt = secret();
+      hash = salt + ':' + scryptSync(password, salt, 64).toString('hex');
+    }
+    run('INSERT INTO users VALUES(?,?,?,?,?)', uid, name, email, hash, Date.now());
+    return { id: uid, name, email };
+  }
+  function login(email, password) {
+    const u = get('SELECT * FROM users WHERE email=?', email);
+    if (!u?.password) return null;
+    const [salt, hash] = u.password.split(':');
+    if (!timingSafeEqual(Buffer.from(hash, 'hex'), scryptSync(password, salt, 64))) return null;
+    return { id: u.id, name: u.name, email: u.email };
+  }
+  function token(uid) {
+    const t = secret();
+    run('INSERT INTO sessions VALUES(?,?,?)', digest(t), uid, Date.now());
+    return t;
+  }
+  function authenticate(t) {
+    if (typeof t !== 'string' || t.length > 500) return null;
+    return get(
+      'SELECT u.id,u.name,u.email FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.hash=?',
+      digest(t),
+    );
+  }
+  function workspace(uid, name) {
+    const wid = id();
+    run('INSERT INTO workspaces VALUES(?,?,?,?)', wid, name, uid, Date.now());
+    run('INSERT INTO workspace_members VALUES(?,?,?)', wid, uid, 'owner');
+    return { id: wid, name };
+  }
+  function board(uid, wid, name) {
+    const bid = id();
+    run('INSERT INTO boards VALUES(?,?,?,?,?)', bid, wid, name, uid, Date.now());
+    run('INSERT INTO board_members VALUES(?,?,?)', bid, uid, 'owner');
+    return { id: bid, name, workspace_id: wid };
+  }
+  function role(uid, bid) {
+    return (
+      get('SELECT role FROM board_members WHERE board_id=? AND user_id=?', bid, uid)?.role || null
+    );
+  }
+  function join(uid, bid, r) {
+    run(
+      'INSERT INTO board_members VALUES(?,?,?) ON CONFLICT(board_id,user_id) DO NOTHING',
+      bid,
+      uid,
+      r,
+    );
+  }
+  return {
+    db,
+    get,
+    all,
+    run,
+    transaction,
+    user,
+    login,
+    token,
+    authenticate,
+    workspace,
+    board,
+    role,
+    join,
+  };
 }

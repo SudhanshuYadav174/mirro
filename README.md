@@ -31,7 +31,7 @@ Development: `npm run dev` starts Express on 3000 and Vite on 5173. Production u
 | G1/G2 | SVG/PNG/PDF exports; retro and journey templates; viewport culling, simplified low-zoom rendering, compact minimap |
 | Bonus | Voice-to-sticky via browser SpeechRecognition where supported; AI design critique posts object comments |
 
-**Important scope:** the delivered deployment is single sync instance. Multi-instance Redis is not implemented. The worker uses an optional model API; without a key, it uses a local deterministic NLP/diagram engine rather than a remote LLM. Voice support depends on the browser and microphone permission.
+**Important scope:** the application is packaged for a single sync instance. Multi-instance Redis is not implemented. The worker uses an optional model API; without a key, it uses a local deterministic NLP/diagram engine rather than a remote LLM. Voice support depends on the browser and microphone permission.
 
 ## Architecture
 
@@ -105,5 +105,7 @@ npm run test:browser
 ```
 
 Optional `CHROMIUM_PATH=/path/to/chromium` for an already installed browser. `SCREENSHOT_DIR=/tmp/mirro-qa` saves reference screenshots. Integration tests cover 10 editing connections, concurrent field updates, API/browser sync, forged viewer edits, offline reconnect, history restore, role links, comments, all facilitator jobs, 2,000 objects, compaction, and durable restart. Browser tests cover six separate Chromium contexts, actual editor UI, AI undo/redo, offline mode, viewer mobile UI and initial rendering performance.
+
+Verified locally on Dec 26: 10 simultaneous editing connections, six independent Chromium browser contexts, shared AI undo by a second editor, and a 2,000-object browser initial load below 2 seconds. These are local measurements, not a promise about hosting cold starts or network latency.
 
 See [walkthrough notes](docs/WALKTHROUGH.md) and [deployment](docs/DEPLOY.md).

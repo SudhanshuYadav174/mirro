@@ -202,9 +202,19 @@ export async function exportObjects(objects, format, name) {
     const pdf = new jsPDF({
       orientation: canvas.width > canvas.height ? 'landscape' : 'portrait',
       unit: 'px',
+      compress: true,
       format: [canvas.width, canvas.height],
     });
-    pdf.addImage(canvas.toDataURL('image/png'), 'PNG', 0, 0, canvas.width, canvas.height);
+    pdf.addImage(
+      canvas.toDataURL('image/png'),
+      'PNG',
+      0,
+      0,
+      canvas.width,
+      canvas.height,
+      undefined,
+      'FAST',
+    );
     pdf.save(filename + '.pdf');
   }
 }

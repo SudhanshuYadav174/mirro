@@ -106,11 +106,14 @@ try {
   await home.getByRole('button', { name: 'Save checkpoint' }).click();
   await home.getByText('QA checkpoint', { exact: true }).waitFor();
   await home.getByRole('button', { name: 'Close panel' }).click();
-  await home.getByRole('button', { name: 'Export board', exact: true }).click();
-  const dl = home.waitForEvent('download');
-  await home.getByRole('button', { name: 'Export as SVG', exact: true }).click();
-  assert.match((await dl).suggestedFilename(), /\.svg$/);
-  console.log('Drag, resize, object comments, history checkpoint and SVG export passed.');
+  for (const format of ['SVG', 'PNG', 'PDF']) {
+    await home.getByRole('button', { name: 'Export board', exact: true }).click();
+    const dl = home.waitForEvent('download');
+    await home.getByRole('button', { name: 'Export as ' + format, exact: true }).click();
+    const file = await dl;
+    assert.ok(file.suggestedFilename().endsWith('.' + format.toLowerCase()));
+  }
+  console.log('Drag, resize, object comments, history checkpoint and SVG/PNG/PDF exports passed.');
   // AI job appears on canvas and user can undo and redo the AI edit.
   await home.getByRole('button', { name: 'Mirro AI', exact: true }).click();
   await home
@@ -244,6 +247,30 @@ try {
     await mobile.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
     true,
   );
+  const { p: touchEditor } = await pageFor({
+    viewport: { width: 390, height: 844 },
+    isMobile: true,
+    hasTouch: true,
+  });
+  await touchEditor.goto(base + '/board/' + bid + '?token=' + s.editor_token);
+  await touchEditor.locator('[data-object-id]').first().waitFor();
+  await touchEditor.getByRole('button', { name: 'Sticky note (N)', exact: true }).tap();
+  await touchEditor.locator('.world').tap({ position: { x: 130, y: 300 } });
+  await touchEditor.getByRole('textbox', { name: 'Edit object text' }).fill('Mobile editable note');
+  await touchEditor.getByRole('textbox', { name: 'Edit object text' }).press('Control+Enter');
+  await touchEditor.getByText('Mobile editable note', { exact: true }).waitFor();
+  const { p: tablet } = await pageFor({
+    viewport: { width: 768, height: 1024 },
+    isMobile: true,
+    hasTouch: true,
+  });
+  await tablet.goto(base + '/board/' + bid + '?token=' + s.viewer_token);
+  await tablet.locator('[data-object-id]').first().waitFor();
+  assert.equal(
+    await tablet.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+    true,
+  );
+  console.log('Mobile touch editing and tablet viewport passed.');
   // Test browser load for a full 2,000-object board. Use same REST hook as evaluators.
   const load = await api('/eval/session', null, 'POST', {}),
     path = '/boards/' + load.board_id + '/objects';

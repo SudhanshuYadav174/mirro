@@ -20,9 +20,9 @@ Commands executed: `npm run build`, `npm test`, and `CHROMIUM_PATH=/tmp/chromium
 | Shared AI undo by a different connected editor | Passed |
 | Six separate Chromium browser contexts editing simultaneously | Passed |
 | Browser offline note -> reconnect -> other browser | Passed |
-| Comments, named checkpoint and SVG export via browser UI | Passed |
-| 390×844 touchscreen-emulated viewer, no horizontal overflow | Passed |
+| Comments, named checkpoint and SVG/PNG/PDF export via browser UI | Passed |
+| 390×844 touchscreen-emulated editor and viewer; 768×1024 tablet, no horizontal overflow | Passed |
 | 2,000-object cold API retrieval after SQLite restart | 60 ms |
-| 2,000-object initial browser load | 362 ms |
+| 2,000-object initial browser load | 362–547 ms across repeated runs |
 
-Measurements are from the local QA environment, not the public hosting provider. Hosting cold starts, device speed, and network round-trip times are not included. PNG/PDF and browser speech recognition are implemented; the final automated browser run explicitly verified SVG export, not speech microphone input or PDF/PNG downloads. Additional deployment smoke testing is required against the submitted live URL.
+Measurements are from the local QA environment, not the public hosting provider. Hosting cold starts, device speed, and network round-trip times are not included. Browser speech recognition is implemented, but the final automated run did not verify physical microphone input. Additional deployment smoke testing is required against the submitted live URL.
